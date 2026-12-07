@@ -68,7 +68,9 @@ lazy_static::lazy_static! {
     static ref ONLINE: Mutex<HashMap<String, i64>> = Default::default();
     pub static ref PROD_RENDEZVOUS_SERVER: RwLock<String> = RwLock::new("".to_owned());
     pub static ref EXE_RENDEZVOUS_SERVER: RwLock<String> = Default::default();
-    pub static ref APP_NAME: RwLock<String> = RwLock::new("RustDesk".to_owned());
+    // AfterSale fork: own app name => separate config dir, IPC pipes, window title and
+    // unpack dir, so this build can run next to a stock RustDesk on the same machine.
+    pub static ref APP_NAME: RwLock<String> = RwLock::new("AfterSaleRD".to_owned());
     static ref KEY_PAIR: Mutex<Option<KeyPair>> = Default::default();
     static ref USER_DEFAULT_CONFIG: RwLock<(UserDefaultConfig, Instant)> = RwLock::new((UserDefaultConfig::load(), Instant::now()));
     pub static ref NEW_STORED_PEER_CONFIG: Mutex<HashSet<String>> = Default::default();
@@ -105,6 +107,10 @@ lazy_static::lazy_static! {
         ("rustdesk docs x11-required", LINK_DOCS_X11_REQUIRED),
         ]);
 }
+
+/// AfterSale fork: see `Config::get_auto_id`.
+#[allow(dead_code)]
+const AFTERSALE_ID_XOR: u32 = 0x15F3_A7C9;
 
 const NUM_CHARS: &[char] = &['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
@@ -1199,7 +1205,16 @@ impl Config {
                 for x in &ma.bytes()[2..] {
                     id = (id << 8) | (*x as u32);
                 }
+                // AfterSale fork: still derived from the MAC (deterministic per machine), but
+                // XOR-ed with a constant so it never equals the id a stock RustDesk computes on
+                // the same machine (both may register to the same server).
+                id ^= AFTERSALE_ID_XOR;
                 id &= 0x1FFFFFFF;
+                if id < 100_000_000 {
+                    // Keep it 9 digits and non-zero. Cannot collide with the stock id because
+                    // AFTERSALE_ID_XOR & 0x1FFFFFFF is neither 0 nor 0x10000000.
+                    id |= 0x10000000;
+                }
                 log::info!("Generated id {}", id);
                 Some(id.to_string())
             } else {
